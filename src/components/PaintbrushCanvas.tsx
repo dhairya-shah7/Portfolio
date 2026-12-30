@@ -1,28 +1,44 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Eraser } from "lucide-react";
+import { Eraser, Ban, Paintbrush } from "lucide-react";
 
-const BRUSH_COLORS = [
-  "#ff3b1d", // Vermilion
-  "#1d4ed8", // Cobalt
-  "#fde047", // Acid Yellow
-  "#10b981", // Mint
-  "#ff2e93", // Fluo Pink
-  "#ff7b00", // Tangerine
-  "#6366f1", // Indigo
+const PAINT_COLORS = [
+  "#e63946", // Cadmium Red
+  "#1d4ed8", // Ultramarine Blue
+  "#f59e0b", // Cadmium Yellow
+  "#059669", // Viridian Green
+  "#db2777", // Rose Gouache
+  "#ea580c", // Tangerine Paint
+  "#7c3aed", // Cobalt Violet
 ];
 
 export function PaintbrushCanvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const paintEnabledRef = useRef(true);
+
+  const [paintEnabled, setPaintEnabled] = useState(true);
+  const [hasDrawn, setHasDrawn] = useState(false);
   const [cursor, setCursor] = useState({
     x: -100,
     y: -100,
     visible: false,
     down: false,
-    color: BRUSH_COLORS[0],
+    color: PAINT_COLORS[0],
   });
-  const [hasDrawn, setHasDrawn] = useState(false);
+
+  useEffect(() => {
+    paintEnabledRef.current = paintEnabled;
+    if (!paintEnabled) {
+      setCursor((prev) => ({ ...prev, visible: false, down: false }));
+      document.body.style.cursor = "";
+    } else if (window.matchMedia("(min-width: 768px)").matches) {
+      document.body.style.cursor = "none";
+    }
+    return () => {
+      document.body.style.cursor = "";
+    };
+  }, [paintEnabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -31,13 +47,16 @@ export function PaintbrushCanvas() {
     if (!ctx) return;
 
     let colorIdx = 0;
-    let isDrawing = false;
-    let lastX = 0;
-    let lastY = 0;
+    let isHolding = false;
+    let hasPrev = false;
+    let prevX = 0;
+    let prevY = 0;
+    let midX = 0;
+    let midY = 0;
+    let currentWidth = 14;
 
     const resize = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      // Preserve existing drawing on resize
       const snapshot = document.createElement("canvas");
       snapshot.width = canvas.width;
       snapshot.height = canvas.height;
@@ -58,37 +77,21 @@ export function PaintbrushCanvas() {
     };
     resize();
 
-    const drawSegment = (
-      x1: number,
-      y1: number,
-      x2: number,
-      y2: number,
-      color: string,
-      width: number,
-      alpha: number
-    ) => {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-      ctx.restore();
-    };
-
     const onPointerDown = (e: PointerEvent) => {
+      if (!paintEnabledRef.current) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("a, button, input")) return;
 
-      isDrawing = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      colorIdx = (colorIdx + 1) % BRUSH_COLORS.length;
-      const nextColor = BRUSH_COLORS[colorIdx];
+      isHolding = true;
+      colorIdx = (colorIdx + 1) % PAINT_COLORS.length;
+      const nextColor = PAINT_COLORS[colorIdx];
+
+      prevX = e.clientX;
+      prevY = e.clientY;
+      midX = e.clientX;
+      midY = e.clientY;
+      hasPrev = true;
+      currentWidth = 20;
 
       setCursor((prev) => ({
         ...prev,
@@ -99,9 +102,9 @@ export function PaintbrushCanvas() {
       }));
       setHasDrawn(true);
 
-      // Paint a dab on click/tap
+      // Solid opaque paint dab
       ctx.save();
-      ctx.globalAlpha = 0.85;
+      ctx.globalAlpha = 1;
       ctx.fillStyle = nextColor;
       ctx.beginPath();
       ctx.arc(e.clientX, e.clientY, 10, 0, Math.PI * 2);
@@ -110,7 +113,9 @@ export function PaintbrushCanvas() {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      const color = BRUSH_COLORS[colorIdx];
+      if (!paintEnabledRef.current) return;
+      const target = e.target as HTMLElement | null;
+
       setCursor((prev) => ({
         ...prev,
         x: e.clientX,
@@ -118,34 +123,62 @@ export function PaintbrushCanvas() {
         visible: e.pointerType !== "touch",
       }));
 
-      if (lastX === 0 && lastY === 0) {
-        lastX = e.clientX;
-        lastY = e.clientY;
+      // Don't paint over interactive controls
+      if (!isHolding && target?.closest("a, button, input")) {
+        hasPrev = false;
         return;
       }
 
-      if (isDrawing) {
-        // Bold persistent brush stroke when holding/dragging
-        drawSegment(lastX, lastY, e.clientX, e.clientY, color, 18, 0.85);
-      } else {
-        // Light watercolor ribbon on hover
-        drawSegment(lastX, lastY, e.clientX, e.clientY, color, 8, 0.22);
-        setHasDrawn(true);
+      if (!hasPrev) {
+        prevX = e.clientX;
+        prevY = e.clientY;
+        midX = e.clientX;
+        midY = e.clientY;
+        hasPrev = true;
+        return;
       }
 
-      lastX = e.clientX;
-      lastY = e.clientY;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1.5) return;
+
+      // Smooth flowy width based on speed + whether holding
+      const targetWidth = isHolding
+        ? Math.max(12, Math.min(26, 26 - dist * 0.25))
+        : Math.max(7, Math.min(14, 14 - dist * 0.15));
+      currentWidth += (targetWidth - currentWidth) * 0.35;
+
+      const newMidX = (prevX + e.clientX) / 2;
+      const newMidY = (prevY + e.clientY) / 2;
+
+      ctx.save();
+      ctx.globalAlpha = 1; // Proper opaque paint
+      ctx.strokeStyle = PAINT_COLORS[colorIdx];
+      ctx.lineWidth = currentWidth;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(midX, midY);
+      ctx.quadraticCurveTo(prevX, prevY, newMidX, newMidY);
+      ctx.stroke();
+      ctx.restore();
+
+      prevX = e.clientX;
+      prevY = e.clientY;
+      midX = newMidX;
+      midY = newMidY;
+      setHasDrawn(true);
     };
 
     const onPointerUp = () => {
-      isDrawing = false;
+      isHolding = false;
       setCursor((prev) => ({ ...prev, down: false }));
     };
 
     const onPointerLeave = () => {
-      isDrawing = false;
-      lastX = 0;
-      lastY = 0;
+      isHolding = false;
+      hasPrev = false;
       setCursor((prev) => ({ ...prev, visible: false, down: false }));
     };
 
@@ -164,37 +197,54 @@ export function PaintbrushCanvas() {
     };
   }, []);
 
-  const clearCanvas = () => {
+  const handleClear = () => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      ctx?.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    }
     setHasDrawn(false);
   };
 
   return (
     <>
-      {/* z-0 sits directly ON TOP of .bg-riso-paper background, BEHIND z-10 content */}
       <canvas
         ref={canvasRef}
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 z-0"
       />
 
-      {hasDrawn && (
-        <button
-          onClick={clearCanvas}
-          className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-1.5 border-2 border-[var(--ink)] bg-white px-3 py-1.5 font-mono text-xs font-bold shadow-[3px_3px_0_var(--ink)] hover:bg-[var(--c3)] transition cursor-pointer"
-          aria-label="Clear canvas paint"
-        >
-          <Eraser className="h-3.5 w-3.5" />
-          Clear Paint
-        </button>
-      )}
+      {/* Bottom-Right Toggle: No Paint -> (draws) -> Clear Paint -> No Paint */}
+      <div className="fixed bottom-4 right-4 z-50">
+        {!paintEnabled ? (
+          <button
+            onClick={() => setPaintEnabled(true)}
+            className="inline-flex items-center gap-1.5 border-2 border-[var(--ink)] bg-[var(--c3)] px-3.5 py-2 font-mono text-xs font-bold shadow-[4px_4px_0_var(--ink)] hover:bg-[var(--c4)] transition cursor-pointer"
+          >
+            <Paintbrush className="h-3.5 w-3.5" />
+            Enable Paint
+          </button>
+        ) : hasDrawn ? (
+          <button
+            onClick={handleClear}
+            className="inline-flex items-center gap-1.5 border-2 border-[var(--ink)] bg-white px-3.5 py-2 font-mono text-xs font-bold shadow-[4px_4px_0_var(--ink)] hover:bg-[var(--c3)] transition cursor-pointer"
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            Clear Paint
+          </button>
+        ) : (
+          <button
+            onClick={() => setPaintEnabled(false)}
+            className="inline-flex items-center gap-1.5 border-2 border-[var(--ink)] bg-white px-3.5 py-2 font-mono text-xs font-bold shadow-[4px_4px_0_var(--ink)] hover:bg-[var(--c1)] hover:text-white transition cursor-pointer"
+          >
+            <Ban className="h-3.5 w-3.5" />
+            No Paint
+          </button>
+        )}
+      </div>
 
-      {/* Paintbrush Custom Cursor (Desktop) */}
-      {cursor.visible && (
+      {/* Paintbrush Custom Cursor (Desktop, only when painting enabled) */}
+      {paintEnabled && cursor.visible && (
         <div
           aria-hidden="true"
           className="pointer-events-none fixed top-0 left-0 z-[120] hidden md:block"

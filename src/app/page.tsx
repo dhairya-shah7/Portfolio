@@ -16,7 +16,7 @@ import { ScrollytellingSection } from "@/components/ScrollytellingSection";
 
 export default function Home() {
   return (
-    <div className="relative min-h-screen bg-riso-paper md:cursor-none">
+    <div className="relative min-h-screen bg-riso-paper">
       <PaintbrushCanvas />
       <ScrollParallaxObjects />
 
