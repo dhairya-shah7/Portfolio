@@ -57,7 +57,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main>
+      <main className="relative z-10">
         {/* Split Bauhaus + Draggable Objects Hero */}
         <section className="py-14 sm:py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
@@ -203,7 +203,7 @@ export default function Home() {
       </main>
 
       {/* Bold Bauhaus Stamp Footer */}
-      <footer className="border-t-[3px] border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] py-14 px-4 sm:px-6 lg:px-8">
+      <footer className="relative z-10 border-t-[3px] border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)] py-14 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
           <div>
             <div className="font-mono text-xs font-bold uppercase tracking-widest text-[var(--c3)]">
